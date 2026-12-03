@@ -17,9 +17,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract TV Widget Lab project
+      - name: Extract project
         run: |
-          unzip -o TVWidgetLab-Home-Command-Centre-Update.zip -d .
+          unzip -o TVWidgetLab-Home-Command-Centre-Update.zip -d extracted
+
+      - name: Locate Android project
+        id: project
+        shell: bash
+        run: |
+          PROJECT_DIR=$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.gradle/*' -print -quit | xargs -r dirname)
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Android project not found"
+            find extracted -maxdepth 5 -type f | head -200
+            exit 1
+          fi
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found: $PROJECT_DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -33,12 +46,20 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build APK
-        run: gradle -p TVWidgetLab-AI-GitHub-Patch assembleDebug
+        run: gradle -p "${{ steps.project.outputs.project_dir }}" assembleDebug
+
+      - name: Collect APK
+        if: success()
+        run: |
+          APK=$(find "${{ steps.project.outputs.project_dir }}" -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)
+          test -n "$APK"
+          mkdir -p artifacts
+          cp "$APK" artifacts/TVWidgetLab-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TVWidgetLab-debug
-          path: TVWidgetLab-AI-GitHub-Patch/app/build/outputs/apk/debug/app-debug.apk
+          path: artifacts/TVWidgetLab-debug.apk
           if-no-files-found: error
           
